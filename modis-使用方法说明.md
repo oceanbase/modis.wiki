@@ -52,7 +52,7 @@ bash build_modis.sh
 }
 ```
 以下字段为必填项
-- config-server-url：config server url
+- config-server-url：填写你的 config url，并在后面加上 &database={database_name}
 - full-user-name：格式为user_name@tenant_name#cluster_name
 - password：user_name对应的密码
 - sys-user-name：系统租户下的用户名
