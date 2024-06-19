@@ -7,8 +7,8 @@ modis 是利用 oceanbase 数据库作为基座的兼容 redis 协议的持久�
 可参考 [oceanbase](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000000818407) 官网教程。
 # 编译Modis
 ```
-# 注意可能不是最新代码，存在一些没有推上去的bugfix
-git clone -b cmd_dev https://github.com/oceanbase/modis.git
+# 注意拉 main 分支的代码，其他分支可能存在不稳定 bug
+git clone -b main https://github.com/oceanbase/modis.git
 bash build_modis.sh
 ```
 # 运行Modis
