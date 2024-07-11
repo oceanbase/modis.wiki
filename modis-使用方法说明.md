@@ -5,6 +5,8 @@ modis 是利用 oceanbase 数据库作为基座的兼容 redis 协议的持久�
 
 # 第 0 步部署 oceanbase 集群
 可参考 [oceanbase](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000000818407) 官网教程。
+
+* 注意需要部署 config_server 组件
 # 编译Modis
 ```
 # 注意拉 main 分支的代码，其他分支可能存在不稳定 bug
@@ -16,28 +18,26 @@ bash build_modis.sh
 在modis同级目录中新增文件config.yaml，内容如下
 ```
 {
-  # modis相关配置
   "server": {
-    "listen": ":8085", # modis端口
-    "max-connection": 1000, # 最大连接数，上限10000
-    "password": "", # 密码，用于Auth命令
-    "databases": 256, # database数量，index范围[0, databases)
-    "supervised": "no", 
+    "listen": ":8085",
+    "max-connection": 1000, # limit 10000
+    "password": "",
+    "databases": 256, # databases idx range [0, databases)
+    "channel-size": 10,
+    "supervised": "no",
     "TLS": {
       "ssl-cert-file": "",
       "ssl-key-file": ""
     }
   },
-  # 日志相关配置
   "log": {
-    "filepath": "./", # 日志文件目录，日志名固定 modis.log
+    "filepath": "./", # filename is fixed as modis.log
     "single-file-max-size": 256, # MB
     "max-backup-file-size": 10, # 0 is not delete
     "max-age-file-rem": 30, # 30 day
     "compress": false,
-    "level": "debug"
+    "level": "info" # info/error/warn/debug
   },
-  # 存储(obkv)相关配置
   "storage": {
     "backend": "obkv",
     "obkv": {
@@ -46,7 +46,7 @@ bash build_modis.sh
       "password": "",
       "sys-user-name": "root",
       "sys-password": "",
-      "connection-pool-size": 500
+      "connection-pool-size": 64
     }
   }
 }
@@ -70,54 +70,71 @@ modis底层是OBKV，是基于关系型数据库OceanBase的redis持久化缓存
 ```
 create table modis_string_table(
   db bigint not null,
-  rkey varbinary(1024) not null,
-  value varbinary(1024) not null, 
+  rkey varbinary(16384) not null, # 16K
+  value varbinary(1048576) not null, # 1M
   expire_ts timestamp(6) default null,
-  primary key(db, rkey)) TTL(expire_ts + INTERVAL 0 SECOND) partition by key(db, rkey) partitions 3;
+  primary key(db, rkey)) 
+  TTL(expire_ts + INTERVAL 0 SECOND) 
+  partition by key(db, rkey) partitions 3;
+
 ```
 - modis_hash_table
 ```
-create table modis_hash_table(
+CREATE TABLE modis_hash_table(
   db bigint not null,
-  rkey varbinary(1024) not null,
-  field varbinary(1024) not null,
-  value varbinary(1024) not null,
+  rkey varbinary(8192) not null, # 8K
+  is_data tinyint(1) default 1,
+  insert_ts timestamp(6) DEFAULT NULL,
   expire_ts timestamp(6) default null,
-  primary key(db, rkey, field)) TTL(expire_ts + INTERVAL 0 SECOND) partition by key(db, rkey) partitions 3;
+  field varbinary(8192) not null, # 8K
+  value varbinary(1048576) default null, # 1M
+  PRIMARY KEY(db, rkey, is_data, field))
+  KV_ATTRIBUTES ='{"Redis": {"isTTL": true, "model": "hash"}}'
+  PARTITION BY KEY(db, rkey) PARTITIONS 3;
 ```
 - modis_set_table
 ```
-create table modis_set_table(
+CREATE TABLE modis_set_table(
   db bigint not null,
-  rkey varbinary(1024) not null,
-  member varbinary(1024) not null,
+  rkey varbinary(1024) not null, # 1K
+  is_data tinyint(1) default 1,
+  insert_ts timestamp(6) DEFAULT NULL,
   expire_ts timestamp(6) default null,
-  primary key(db, rkey, member)) TTL(expire_ts + INTERVAL 0 SECOND) partition by key(db, rkey) partitions 3;
+  member varbinary(15360) not null, # 15K
+  PRIMARY KEY(db, rkey, is_data, member))
+  KV_ATTRIBUTES ='{"Redis": {"isTTL": true, "model": "zset"}}'
+  PARTITION BY KEY(db, rkey) PARTITIONS 3;
 ```
 - modis_list_table
 ```
 CREATE TABLE modis_list_table(
   db BIGINT NOT NULL,
-  rkey VARBINARY(1024) NOT NULL,
+  rkey VARBINARY(16384) NOT NULL, # 16K
+  is_data tinyint(1) default 1,
+  insert_ts TIMESTAMP(6) DEFAULT NULL, 
+  expire_ts timestamp(6) default null,
+  value VARBINARY(1048576) DEFAULT NULL, # 1M
   `index` BIGINT NOT NULL,             
-  value VARBINARY(1024) DEFAULT NULL,
-  expire_ts TIMESTAMP(6) DEFAULT NULL, 
-  PRIMARY KEY(db, rkey, `index`)       
-) 
+  PRIMARY KEY(db, rkey, is_data, `index`)
+)
+KV_ATTRIBUTES ='{"Redis": {"isTTL": true, "model": "list"}}'
 PARTITION BY KEY(db, rkey)            
 PARTITIONS 3;
 ```
 - modis_zset_table
 ```
-create table modis_zset_table(
-      db bigint not null,
-      rkey varbinary(1024) not null,
-      member varbinary(1024) not null,
-      score double not null,
-      expire_ts timestamp(6) default null,
-      index index_score(score) local,
-      primary key(db, rkey, member)) TTL(expire_ts + INTERVAL 0 SECOND)
-      partition by key(db, rkey) partitions 3;
+CREATE TABLE modis_zset_table(
+  db bigint not null,
+  rkey varbinary(1024) not null, # 1K 
+  is_data tinyint(1) default 1,
+  insert_ts timestamp(6) DEFAULT NULL,
+  expire_ts timestamp(6) default null,
+  member varbinary(15360) not null, # 15k
+  score double default null,
+  index index_score(db, rkey, score) local,
+  PRIMARY KEY(db, rkey, is_data, member))
+  KV_ATTRIBUTES ='{"Redis": {"isTTL": true, "model": "zset"}}'
+  PARTITION BY KEY(db, rkey) PARTITIONS 3;
 ```
 # 运行redis命令
 使用redis client，根据config.yaml调整对应ip与端口即可。
