@@ -4,15 +4,12 @@ modis 是利用 oceanbase 数据库作为基座的兼容 redis 协议的持久�
 目前我们已经发布了开源版本的modis，modis将redis协议转为obkv的table协议，依托obkv的客户端的路由能力实现了分布式数据库的存取。
 
 # 第 0 步部署 oceanbase 集群
-可参考 [oceanbase](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000000818407) 官网教程。
+可参考 [[oceanbase](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000000818407)](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000000821384) 官网教程。
 
 * 注意需要部署 config_server 组件
-# 编译Modis
-```
-# 注意拉 main 分支的代码，其他分支可能存在不稳定 bug
-git clone -b main https://github.com/oceanbase/modis.git
-bash build_modis.sh
-```
+# 部署 Modis
+modis 版本 | observer 版本
+[v0.1.0](https://github.com/oceanbase/modis/releases) | [v4.2.4](https://www.oceanbase.com/softwarecenter)
 # 运行Modis
 ## 配置
 在modis同级目录中新增文件config.yaml，内容如下
